@@ -84,3 +84,75 @@ def get_and_save_machine_specs(output_dir, random_seed=RANDOM_SEED):
         "\n".join(text) + "\n",
         encoding="utf-8",
     )
+
+class IncrementalGaussianNB:
+    def __init__(self, var_smoothing=1e-9):
+        self.var_smoothing = var_smoothing
+        self.n_features = 0
+        self.total_samples = 0
+        self.class_counts = {}
+        self.means = {}
+        self.m2 = {}
+        self.priors = {}
+        self.variances = {}
+
+    def partial_fit_one(self, x, y):
+        if self.n_features == 0:
+            self.n_features = len(x)
+
+        if y not in self.class_counts:
+            self.class_counts[y] = 0
+            self.means[y] = [0.0] * self.n_features
+            self.m2[y] = [0.0] * self.n_features
+
+        self.total_samples += 1
+        self.class_counts[y] += 1
+        k = self.class_counts[y]
+
+        for j, val in enumerate(x):
+            mean = self.means[y][j]
+            delta = val - mean
+            mean += delta / k
+            delta2 = val - mean
+            self.means[y][j] = mean
+            self.m2[y][j] += delta * delta2
+
+    def fit(self, X, y):
+        self.n_features = len(X[0])
+        self.total_samples = 0
+        self.class_counts = {}
+        self.means = {}
+        self.m2 = {}
+
+        for x, label in zip(X, y):
+            self.partial_fit_one(x, label)
+
+        self.priors = {}
+        self.variances = {}
+        for label, count in self.class_counts.items():
+            self.priors[label] = count / self.total_samples
+            self.variances[label] = [
+                (m2_value / count) + self.var_smoothing
+                for m2_value in self.m2[label]
+            ]
+        return self
+
+    def predict_one(self, x):
+        best_class = None
+        best_log_prob = -float("inf")
+
+        for label in self.class_counts:
+            log_prob = math.log(self.priors[label])
+            for j, value in enumerate(x):
+                variance = self.variances[label][j]
+                diff = value - self.means[label][j]
+                log_prob += -0.5 * math.log(2.0 * math.pi * variance)
+                log_prob -= diff * diff / (2.0 * variance)
+
+            if log_prob > best_log_prob:
+                best_log_prob = log_prob
+                best_class = label
+        return best_class
+
+    def predict(self, X):
+        return [self.predict_one(x) for x in X]
