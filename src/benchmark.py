@@ -272,3 +272,110 @@ class CARTBruteForceClassifier:
 
     def predict(self, X):
         return [self.predict_one(x) for x in X]
+
+    def load_dataset(csv_path):
+        dataframe = pd.read_csv(csv_path).dropna()
+        if "Class" not in dataframe.columns:
+            raise ValueError("Kolom target 'Class' tidak ditemukan dalam CSV.")
+    
+        feature_names = list(
+            dataframe.drop(columns=["Class"])
+            .select_dtypes(include=[np.number])
+            .columns
+        )
+        X = dataframe[feature_names].values
+        y = LabelEncoder().fit_transform(dataframe["Class"].values)
+    
+        print("Dataset dimuat : CSV")
+        print(f"Total sampel   : {X.shape[0]}")
+        print(f"Jumlah fitur m : {X.shape[1]} ({feature_names[0]} s.d. {feature_names[-1]})")
+        print(f"Jumlah kelas C : {len(np.unique(y))}\n")
+        return X, y, feature_names
+    
+    
+    def accuracy_score(y_true, y_pred):
+        correct = sum(actual == predicted for actual, predicted in zip(y_true, y_pred))
+        return correct / len(y_true) * 100.0
+    
+    
+    def benchmark_model(model_factory, X_train, y_train, X_test, y_test):
+        times = []
+        trained_model = None
+    
+        for _ in range(N_REPEATS):
+            gc.collect()
+            model = model_factory()
+            start = time.perf_counter()
+            model.fit(X_train, y_train)
+            elapsed = time.perf_counter() - start
+            times.append(elapsed)
+            trained_model = model
+    
+        gc.collect()
+        tracemalloc.start()
+        memory_model = model_factory()
+        memory_model.fit(X_train, y_train)
+        _, peak_bytes = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+    
+        prediction = trained_model.predict(X_test)
+        acc = accuracy_score(y_test, prediction)
+    
+        return (
+            float(np.min(times)),
+            float(np.mean(times)),
+            float(np.std(times)),
+            peak_bytes / 1024.0,
+            acc,
+        )
+    
+    
+    def compute_doubling_table(results):
+        rows = []
+        for data_type, group in results.groupby("data_type", sort=False):
+            group = group.sort_values("n_samples").reset_index(drop=True)
+            for i in range(1, len(group)):
+                previous = group.iloc[i - 1]
+                current = group.iloc[i]
+                rows.append({
+                    "jenis_data": data_type,
+                    "transisi_n": f"{int(previous.n_samples)} -> {int(current.n_samples)}",
+                    "n_lama": int(previous.n_samples),
+                    "n_baru": int(current.n_samples),
+                    "gnb_rasio_ganda": round(
+                        current.gnb_min_time_sec / previous.gnb_min_time_sec, 3
+                    ),
+                    "gnb_target_teori": "2.000 (O(n))",
+                    "cart_rasio_ganda": round(
+                        current.cart_min_time_sec / previous.cart_min_time_sec, 3
+                    ),
+                    "cart_target_teori": "4.000 (O(n^2))",
+                })
+        return pd.DataFrame(rows)
+    
+    
+    def compute_constant_ratio_table(results):
+        rows = []
+        for _, row in results.iterrows():
+            n = int(row.n_samples)
+            gnb_time = row.gnb_min_time_sec
+            cart_time = row.cart_min_time_sec
+            rows.append({
+                "jenis_data": row.data_type,
+                "n_samples": n,
+                "gnb_T_per_n_us": gnb_time / n * 1e6,
+                "gnb_T_per_nlogn_us": gnb_time / (n * math.log2(n)) * 1e6,
+                "cart_T_per_n_ms": cart_time / n * 1e3,
+                "cart_T_per_nlogn_ms": cart_time / (n * math.log2(n)) * 1e3,
+                "cart_T_per_n2_us": cart_time / (n ** 2) * 1e6,
+            })
+        return pd.DataFrame(rows)
+    
+    
+    def r2_curve_fit(x, y, degree):
+        coefficients = np.polyfit(x, y, degree)
+        prediction = np.polyval(coefficients, x)
+        residual = np.sum((y - prediction) ** 2)
+        total = np.sum((y - np.mean(y)) ** 2)
+        r2 = 1.0 - residual / total if total > 0 else 1.0
+        return r2, prediction
