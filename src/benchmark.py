@@ -156,3 +156,119 @@ class IncrementalGaussianNB:
 
     def predict(self, X):
         return [self.predict_one(x) for x in X]
+
+class DecisionNode:
+    __slots__ = ("feature_index", "threshold", "left", "right", "value")
+
+    def __init__(self, feature_index=None, threshold=None, left=None, right=None, value=None):
+        self.feature_index = feature_index
+        self.threshold = threshold
+        self.left = left
+        self.right = right
+        self.value = value
+
+class CARTBruteForceClassifier:
+    def __init__(self, max_depth=4, min_samples_split=2):
+        self.max_depth = max_depth
+        self.min_samples_split = min_samples_split
+        self.root = None
+
+    @staticmethod
+    def gini_from_counts(counts, total):
+        if total == 0:
+            return 0.0
+        impurity = 1.0
+        for count in counts.values():
+            probability = count / total
+            impurity -= probability * probability
+        return impurity
+
+    @staticmethod
+    def majority_class(y):
+        return Counter(y).most_common(1)[0][0]
+
+    def find_best_split(self, X, y):
+        n_samples = len(y)
+        n_features = len(X[0])
+        best_gini = float("inf")
+        best_feature = None
+        best_threshold = None
+
+        for feature_index in range(n_features):
+            feature_column = [row[feature_index] for row in X]
+
+            for threshold in set(feature_column):
+                left_counts = {}
+                right_counts = {}
+                n_left = 0
+                n_right = 0
+
+                for i, label in enumerate(y):
+                    if feature_column[i] <= threshold:
+                        left_counts[label] = left_counts.get(label, 0) + 1
+                        n_left += 1
+                    else:
+                        right_counts[label] = right_counts.get(label, 0) + 1
+                        n_right += 1
+
+                if n_left == 0 or n_right == 0:
+                    continue
+
+                gini_left = self.gini_from_counts(left_counts, n_left)
+                gini_right = self.gini_from_counts(right_counts, n_right)
+                weighted_gini = (
+                    n_left / n_samples * gini_left
+                    + n_right / n_samples * gini_right
+                )
+
+                if weighted_gini < best_gini:
+                    best_gini = weighted_gini
+                    best_feature = feature_index
+                    best_threshold = threshold
+
+        return best_feature, best_threshold
+
+    def build_tree(self, X, y, depth=0):
+        n_samples = len(y)
+
+        if (
+            len(set(y)) == 1
+            or depth >= self.max_depth
+            or n_samples < self.min_samples_split
+        ):
+            return DecisionNode(value=self.majority_class(y))
+
+        feature_index, threshold = self.find_best_split(X, y)
+        if feature_index is None:
+            return DecisionNode(value=self.majority_class(y))
+
+        X_left, y_left = [], []
+        X_right, y_right = [], []
+
+        for x, label in zip(X, y):
+            if x[feature_index] <= threshold:
+                X_left.append(x)
+                y_left.append(label)
+            else:
+                X_right.append(x)
+                y_right.append(label)
+
+        if not y_left or not y_right:
+            return DecisionNode(value=self.majority_class(y))
+
+        left = self.build_tree(X_left, y_left, depth + 1)
+        right = self.build_tree(X_right, y_right, depth + 1)
+        return DecisionNode(feature_index, threshold, left, right)
+
+    def fit(self, X, y):
+        self.root = self.build_tree(X, y)
+        return self
+
+    def predict_one(self, x):
+        node = self.root
+        while node.value is None:
+            node = node.left if x[node.feature_index] <= node.threshold else node.right
+        return node.value
+
+    def predict(self, X):
+        return [self.predict_one(x) for x in X]
