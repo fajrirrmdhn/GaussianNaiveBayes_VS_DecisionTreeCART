@@ -379,3 +379,214 @@ class CARTBruteForceClassifier:
         total = np.sum((y - np.mean(y)) ** 2)
         r2 = 1.0 - residual / total if total > 0 else 1.0
         return r2, prediction
+
+def generate_all_plots(results, doubling, ratios, output_dir):
+    data_types = results["data_type"].unique().tolist()
+    gnb_markers = ["o-", "^--"]
+    cart_markers = ["s-", "D--"]
+
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    for i, data_type in enumerate(data_types):
+        subset = results[results.data_type == data_type].sort_values("n_samples")
+        n = subset.n_samples.values
+        r2_gnb, _ = r2_curve_fit(n, subset.gnb_min_time_sec.values, 1)
+        r2_cart, cart_fit = r2_curve_fit(n, subset.cart_min_time_sec.values, 2)
+
+        axes[0].plot(n, subset.gnb_min_time_sec, gnb_markers[i], label=f"GNB ({data_type})", linewidth=2)
+        axes[0].plot(n, subset.cart_min_time_sec, cart_markers[i], label=f"CART ({data_type})", linewidth=2)
+        if i == 0:
+            axes[0].plot(n, cart_fit, ":", color="black", alpha=0.75,
+                         label=f"Fit O(n²) Acak (R²={r2_cart:.4f})")
+        axes[1].plot(n, subset.gnb_min_time_sec, gnb_markers[i],
+                     label=f"GNB ({data_type}, Fit R²={r2_gnb:.4f})", linewidth=2)
+        axes[1].plot(n, subset.cart_min_time_sec, cart_markers[i],
+                     label=f"CART ({data_type})", linewidth=2)
+
+    axes[0].set(title="Waktu Pelatihan Minimum vs n", xlabel="Jumlah Sampel (n)", ylabel="Waktu (detik)")
+    axes[0].legend(fontsize=8)
+    axes[0].grid(True, linestyle="--", alpha=0.5)
+    axes[1].set_yscale("log")
+    axes[1].set(title="Waktu Pelatihan Minimum vs n (Log)", xlabel="Jumlah Sampel (n)", ylabel="Waktu (detik, log)")
+    axes[1].legend(fontsize=8)
+    axes[1].grid(True, which="both", linestyle="--", alpha=0.4)
+    plt.tight_layout()
+    plt.savefig(output_dir / "grafik_1_waktu_vs_n.png", dpi=300)
+    plt.close(fig)
+
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    for i, data_type in enumerate(data_types):
+        subset = doubling[doubling.jenis_data == data_type]
+        axes[0].plot(subset.transisi_n, subset.gnb_rasio_ganda,
+                     gnb_markers[i], label=f"GNB ({data_type})", linewidth=2)
+        axes[1].plot(subset.transisi_n, subset.cart_rasio_ganda,
+                     cart_markers[i], label=f"CART ({data_type})", linewidth=2)
+    axes[0].axhline(2.0, color="red", linestyle="--", label="Teori O(n) = 2.0x")
+    axes[1].axhline(4.0, color="red", linestyle="--", label="Teori O(n²) = 4.0x")
+    for axis in axes:
+        axis.grid(True, linestyle="--", alpha=0.5)
+        axis.legend()
+    axes[0].set(title="Rasio Gandakan GNB", xlabel="Transisi n", ylabel="T(2n)/T(n)")
+    axes[1].set(title="Rasio Gandakan CART", xlabel="Transisi n", ylabel="T(2n)/T(n)")
+    plt.tight_layout()
+    plt.savefig(output_dir / "grafik_2_tes_gandakan.png", dpi=300)
+    plt.close(fig)
+
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    subset = ratios[ratios.jenis_data == data_types[0]].sort_values("n_samples")
+    n = subset.n_samples.values
+
+    for column, label, style in (
+        ("gnb_T_per_n_us", "T(n)/n", "o-"),
+        ("gnb_T_per_nlogn_us", "T(n)/(n log n)", "s--"),
+    ):
+        normalized = subset[column].values / subset[column].values[0]
+        axes[0].plot(n, normalized, style, linewidth=2, label=label)
+
+    for column, label, style in (
+        ("cart_T_per_n_ms", "T(n)/n", "^:"),
+        ("cart_T_per_nlogn_ms", "T(n)/(n log n)", "s--"),
+        ("cart_T_per_n2_us", "T(n)/n²", "o-"),
+    ):
+        normalized = subset[column].values / subset[column].values[0]
+        axes[1].plot(n, normalized, style, linewidth=2, label=label)
+
+    for axis in axes:
+        axis.axhline(1.0, color="gray", linestyle=":", alpha=0.7)
+        axis.set(xlabel="Jumlah Sampel (n)", ylabel="Rasio ternormalisasi")
+        axis.grid(True, linestyle="--", alpha=0.5)
+        axis.legend(fontsize=8)
+    axes[0].set_title("Uji Rasio Tetap GNB")
+    axes[1].set_title("Uji Rasio Tetap CART")
+    plt.tight_layout()
+    plt.savefig(output_dir / "grafik_3_uji_rasio_tetap.png", dpi=300)
+    plt.close(fig)
+
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    for i, data_type in enumerate(data_types):
+        subset = results[results.data_type == data_type].sort_values("n_samples")
+        n = subset.n_samples.values
+        axes[0].plot(n, subset.gnb_mem_kb, gnb_markers[i], label=f"GNB ({data_type})", linewidth=2)
+        axes[0].plot(n, subset.cart_mem_kb, cart_markers[i], label=f"CART ({data_type})", linewidth=2)
+        axes[1].plot(n, subset.gnb_acc_pct, gnb_markers[i], label=f"GNB ({data_type})", linewidth=2)
+        axes[1].plot(n, subset.cart_acc_pct, cart_markers[i], label=f"CART ({data_type})", linewidth=2)
+
+    axes[0].set(title="Memori Puncak Tambahan", xlabel="Jumlah Sampel (n)", ylabel="Memori (KB)")
+    axes[1].set(title="Akurasi Pengujian", xlabel="Jumlah Sampel (n)", ylabel="Akurasi (%)")
+    axes[1].set_ylim(0, 100)
+    for axis in axes:
+        axis.legend(fontsize=8)
+        axis.grid(True, linestyle="--", alpha=0.5)
+    plt.tight_layout()
+    plt.savefig(output_dir / "grafik_4_memori_dan_tradeoff.png", dpi=300)
+    plt.close(fig)
+
+def main():
+    project_root = Path(__file__).resolve().parent.parent
+    csv_path = project_root / "Dry_Bean_Dataset_CSV.csv"
+    output_dir = project_root / "hasil"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    get_and_save_machine_specs(output_dir)
+    X_all, y_all, feature_names = load_dataset(csv_path)
+
+    test_split = StratifiedShuffleSplit(n_splits=1, test_size=TEST_SIZE, random_state=RANDOM_SEED)
+    pool_index, test_index = next(test_split.split(X_all, y_all))
+    X_pool, y_pool = X_all[pool_index], y_all[pool_index]
+    X_test = X_all[test_index].tolist()
+    y_test = y_all[test_index].tolist()
+
+    results = []
+    for n in SAMPLE_SIZES:
+        train_split = StratifiedShuffleSplit(n_splits=1, train_size=n, random_state=RANDOM_SEED)
+        train_index, _ = next(train_split.split(X_pool, y_pool))
+        X_train = X_pool[train_index]
+        y_train = y_pool[train_index]
+
+        sort_index = np.argsort(X_train[:, 0])
+        data_variants = {
+            "Acak_Terstratifikasi": (X_train.tolist(), y_train.tolist()),
+            f"Terurut_{feature_names[0]}": (
+                X_train[sort_index].tolist(),
+                y_train[sort_index].tolist(),
+            ),
+        }
+
+        for data_type, (X_variant, y_variant) in data_variants.items():
+            print(f"Menjalankan benchmark | Jenis Data: {data_type:<22} | n = {n:<5} ...")
+
+            gnb_result = benchmark_model(
+                IncrementalGaussianNB,
+                X_variant,
+                y_variant,
+                X_test,
+                y_test,
+            )
+            cart_result = benchmark_model(
+                lambda: CARTBruteForceClassifier(max_depth=MAX_DEPTH_CART),
+                X_variant,
+                y_variant,
+                X_test,
+                y_test,
+            )
+
+            gnb_min, gnb_mean, gnb_std, gnb_memory, gnb_accuracy = gnb_result
+            cart_min, cart_mean, cart_std, cart_memory, cart_accuracy = cart_result
+
+            results.append({
+                "data_type": data_type,
+                "n_samples": n,
+                "gnb_min_time_sec": gnb_min,
+                "gnb_mean_time_sec": gnb_mean,
+                "gnb_std_time_sec": gnb_std,
+                "cart_min_time_sec": cart_min,
+                "cart_mean_time_sec": cart_mean,
+                "cart_std_time_sec": cart_std,
+                "speedup_min_x": round(cart_min / gnb_min, 2),
+                "gnb_mem_kb": gnb_memory,
+                "cart_mem_kb": cart_memory,
+                "mem_ratio_x": round(cart_memory / gnb_memory, 2),
+                "gnb_acc_pct": gnb_accuracy,
+                "cart_acc_pct": cart_accuracy,
+            })
+
+    results = pd.DataFrame(results)
+    doubling = compute_doubling_table(results)
+    ratios = compute_constant_ratio_table(results)
+
+    results.to_csv(output_dir / "hasil_eksperimen_uap_dry_bean.csv", index=False)
+    doubling.to_csv(output_dir / "tabel_tes_gandakan.csv", index=False)
+    ratios.to_csv(output_dir / "tabel_uji_rasio_tetap.csv", index=False)
+
+    print("\n=== TABEL HASIL UTAMA ===")
+    print(results[[
+        "data_type", "n_samples", "gnb_min_time_sec", "cart_min_time_sec",
+        "speedup_min_x", "gnb_mem_kb", "cart_mem_kb",
+        "gnb_acc_pct", "cart_acc_pct",
+    ]].to_string(index=False))
+
+    print("\n=== TABEL TES GANDAKAN ===")
+    print(doubling.to_string(index=False))
+
+    print("\n=== TABEL UJI RASIO TETAP ===")
+    print(ratios.to_string(index=False))
+
+    print("\n=== RINGKASAN KESTABILAN (CV) ===")
+    columns = [
+        "gnb_T_per_n_us",
+        "gnb_T_per_nlogn_us",
+        "cart_T_per_n_ms",
+        "cart_T_per_nlogn_ms",
+        "cart_T_per_n2_us",
+    ]
+    for data_type, group in ratios.groupby("jenis_data", sort=False):
+        print(f"Jenis Data: {data_type}")
+        for column in columns:
+            cv = group[column].std() / group[column].mean()
+            print(f"  - {column:<22}: CV = {cv:.4f}")
+
+    generate_all_plots(results, doubling, ratios, output_dir)
+    print("\nSelesai! Semua CSV, spesifikasi mesin, dan grafik telah disimpan.")
+
+
+if __name__ == "__main__":
+    main()
